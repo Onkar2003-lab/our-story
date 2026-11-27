@@ -1,5 +1,5 @@
 // Opens the encrypted files on her phone, once the right password has been typed.
-const BUILD = "a2d15a1f32cd"; // changes on every build, so phones pick up updates
+const BUILD = "71d39a313bee"; // changes on every build, so phones pick up updates
 const SCOPE = new URL(self.registration.scope);
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -20,8 +20,35 @@ function savedKey() {
   });
 }
 
+// A file's name changes whenever it is rebuilt, so a saved copy never goes stale.
+// Only the encrypted copy is saved. The list is always fetched fresh.
+async function download(file) {
+  const url = new URL("vault/" + file, SCOPE).href;
+  if (file === "index") return fetch(url, { cache: "no-cache" });
+  const box = await caches.open("vault").catch(() => null);
+  const kept = box && await box.match(url);
+  if (kept) return kept;
+  const response = await fetch(url);
+  // a full or blocked store must not stop the picture from showing
+  if (box && response.ok) await box.put(url, response.clone()).catch(() => {});
+  return response;
+}
+
+// fetch everything quietly in the background, so pages open without waiting
+async function warm(key) {
+  const files = Object.values(await list(key)).map((entry) => entry.file);
+  const box = await caches.open("vault");
+  for (const saved of await box.keys()) {
+    if (!files.includes(saved.url.split("/").pop())) await box.delete(saved); // left over from an old build
+  }
+  const next = async () => {
+    while (files.length) await download(files.pop()).catch(() => {});
+  };
+  await Promise.all([next(), next(), next()]);
+}
+
 async function open(file, key) {
-  const response = await fetch(new URL("vault/" + file, SCOPE), { cache: "no-cache" });
+  const response = await download(file);
   if (!response.ok) throw new Error("missing file");
   const data = new Uint8Array(await response.arrayBuffer());
   return crypto.subtle.decrypt({ name: "AES-GCM", iv: data.slice(0, 12) }, key, data.slice(12));
@@ -83,5 +110,9 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET" || url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) return;
   const name = decodeURIComponent(url.pathname.slice(SCOPE.pathname.length)) || "index.html";
   if (name.startsWith("vault/") || name === "sw.js" || name === "salt.txt") return;
-  event.respondWith(serve(event.request, name));
+  const answer = serve(event.request, name);
+  event.respondWith(answer);
+  if (name === "index.html") {
+    event.waitUntil(answer.then(savedKey).then((key) => key && warm(key)).catch(() => {}));
+  }
 });

@@ -1,5 +1,5 @@
 // Opens the encrypted files on her phone, once the right password has been typed.
-const BUILD = "76de04a31fc8"; // changes on every build, so phones pick up updates
+const BUILD = "bb7d3e7f7a0e"; // changes on every build, so phones pick up updates
 const SCOPE = new URL(self.registration.scope);
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -28,15 +28,19 @@ async function open(file, key) {
 let cached = null; // the decrypted list of files
 const opened = new Map(); // keeps audio from being decrypted again for every small request
 
-async function serve(request, name) {
-  const key = await savedKey();
-  if (!key) return fetch(request);
-  try {
-    if (!cached) cached = JSON.parse(new TextDecoder().decode(await open("index", key)));
-  } catch {
-    return fetch(request); // wrong or old key: show the password screen
-  }
-  const entry = cached[name];
+async function list(key) {
+  if (!cached) cached = JSON.parse(new TextDecoder().decode(await open("index", key)));
+  return cached;
+}
+
+// after an update the file names change, so forget the old list and read the new one
+function forget() {
+  cached = null;
+  opened.clear();
+}
+
+async function unlocked(request, name, key) {
+  const entry = (await list(key))[name];
   if (!entry) return fetch(request);
   if (!opened.has(name)) opened.set(name, await open(entry.file, key));
   const body = opened.get(name);
@@ -54,6 +58,22 @@ async function serve(request, name) {
   }
   headers["Content-Length"] = String(body.byteLength);
   return new Response(body, { headers });
+}
+
+async function serve(request, name) {
+  const key = await savedKey();
+  if (!key) return fetch(request);
+  if (name === "index.html") forget(); // every fresh opening reads the newest list
+  try {
+    return await unlocked(request, name, key);
+  } catch {
+    forget();
+    try {
+      return await unlocked(request, name, key); // one retry with the new list
+    } catch {
+      return fetch(request); // wrong or old key: show the password screen
+    }
+  }
 }
 
 self.addEventListener("fetch", (event) => {

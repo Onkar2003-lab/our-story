@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>For you</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; justify-content: center; padding: 24px;
+         background: radial-gradient(#fff3c4 1px, transparent 2px) 0 0 / 47px 53px, linear-gradient(#171335, #463b7d 70%, #c97a8f);
+         color: #fff7ee; text-align: center; font-family: ui-rounded, "SF Pro Rounded", "Trebuchet MS", sans-serif; }
+  form { width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .heart { font-size: 66px; color: #ff7d9c; text-shadow: 0 0 26px #ff7d9c; animation: beat 1.3s infinite; }
+  h1 { font-size: 30px; }
+  p { font-size: 15px; line-height: 1.5; }
+  input { width: 100%; padding: 14px; font-size: 18px; text-align: center; border: 0; background: #fff7ee; color: #4b3a7c;
+          box-shadow: 4px 4px 0 #f28ca0; }
+  button { padding: 14px 30px; font: bold 18px inherit; font-family: inherit; color: #fff; background: #e8617f; border: 0;
+           box-shadow: 0 0 0 3px #fff7ee, 6px 6px 0 3px #4b3a7c; }
+  button:disabled { opacity: .6; }
+  #message { min-height: 1.5em; font-weight: bold; color: #ffd6e2; }
+  .shake { animation: shake .4s; }
+  @keyframes beat { 15% { transform: scale(1.2); } 30% { transform: scale(1); } }
+  @keyframes shake { 25% { transform: translateX(-10px); } 75% { transform: translateX(10px); } }
+</style>
+</head>
+<body>
+<form id="gate">
+  <div class="heart" aria-hidden="true">&#9829;</div>
+  <h1>Only for you</h1>
+  <p><label for="password">The day our story began<br>(day, month, year as numbers)</label></p>
+  <input id="password" type="password" inputmode="numeric" autocomplete="off" placeholder="DDMMYYYY" required>
+  <button id="enter" type="submit">Open</button>
+  <p id="message" role="status"></p>
+</form>
+<script>
+  const ROUNDS = 600000;
+  const $ = (id) => document.getElementById(id);
+  const say = (text) => { $("message").textContent = text; };
+  const tidy = (text) => text.toLowerCase().replace(/[\s./-]/g, "");
+  const supported = "serviceWorker" in navigator && window.indexedDB && window.crypto && crypto.subtle;
+
+  if (!supported) {
+    say("Please open this link in Safari.");
+    $("enter").disabled = true;
+  }
+
+  function keep(key) {
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open("lock", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("keys");
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const work = open.result.transaction("keys", "readwrite");
+        work.objectStore("keys").put(key, "key");
+        work.oncomplete = resolve;
+        work.onerror = () => reject(work.error);
+      };
+    });
+  }
+
+  async function start() {
+    await navigator.serviceWorker.register("sw.js", { updateViaCache: "none" });
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) {
+      await new Promise((resolve) => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }));
+    }
+  }
+
+  async function unlock(password) {
+    const salt = Uint8Array.from(atob((await (await fetch("salt.txt", { cache: "no-store" })).text()).trim()), (c) => c.charCodeAt(0));
+    const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(tidy(password)), "PBKDF2", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: ROUNDS, hash: "SHA-256" },
+      material, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const data = new Uint8Array(await (await fetch("vault/index", { cache: "no-store" })).arrayBuffer());
+    // this fails when the password is wrong
+    await crypto.subtle.decrypt({ name: "AES-GCM", iv: data.slice(0, 12) }, key, data.slice(12));
+    return key;
+  }
+
+  // if this phone was unlocked before, the game opens straight away
+  if (supported) {
+    start().then(() => {
+      if (!sessionStorage.getItem("tried")) {
+        const open = indexedDB.open("lock", 1);
+        open.onupgradeneeded = () => open.result.createObjectStore("keys");
+        open.onsuccess = () => {
+          const read = open.result.transaction("keys").objectStore("keys").get("key");
+          read.onsuccess = () => {
+            if (!read.result) return;
+            sessionStorage.setItem("tried", "yes");
+            location.reload();
+          };
+        };
+      }
+    }).catch(() => say("Please open this link in Safari."));
+  }
+
+  $("gate").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("enter").disabled = true;
+    say("Opening...");
+    try {
+      const key = await unlock($("password").value);
+      await keep(key);
+      await start();
+      location.reload();
+    } catch (error) {
+      say(error.name === "OperationError" ? "Not quite. Think of our first day." : "Something went wrong. Please try again in Safari.");
+      $("gate").classList.remove("shake");
+      void $("gate").offsetWidth;
+      $("gate").classList.add("shake");
+      $("enter").disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,65 @@
+// Opens the encrypted files on her phone, once the right password has been typed.
+const BUILD = "f0c9499ba760"; // changes on every build, so phones pick up updates
+const SCOPE = new URL(self.registration.scope);
+
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+
+function savedKey() {
+  return new Promise((resolve) => {
+    const open = indexedDB.open("lock", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("keys");
+    open.onerror = () => resolve(null);
+    open.onsuccess = () => {
+      const read = open.result.transaction("keys").objectStore("keys").get("key");
+      read.onsuccess = () => resolve(read.result || null);
+      read.onerror = () => resolve(null);
+    };
+  });
+}
+
+async function open(file, key) {
+  const response = await fetch(new URL("vault/" + file, SCOPE), { cache: "no-cache" });
+  if (!response.ok) throw new Error("missing file");
+  const data = new Uint8Array(await response.arrayBuffer());
+  return crypto.subtle.decrypt({ name: "AES-GCM", iv: data.slice(0, 12) }, key, data.slice(12));
+}
+
+let cached = null; // the decrypted list of files
+const opened = new Map(); // keeps audio from being decrypted again for every small request
+
+async function serve(request, name) {
+  const key = await savedKey();
+  if (!key) return fetch(request);
+  try {
+    if (!cached) cached = JSON.parse(new TextDecoder().decode(await open("index", key)));
+  } catch {
+    return fetch(request); // wrong or old key: show the password screen
+  }
+  const entry = cached[name];
+  if (!entry) return fetch(request);
+  if (!opened.has(name)) opened.set(name, await open(entry.file, key));
+  const body = opened.get(name);
+  if (!entry.type.startsWith("audio")) opened.delete(name);
+  const headers = { "Content-Type": entry.type, "Cache-Control": "no-store", "Accept-Ranges": "bytes" };
+
+  // iPhones ask for audio a piece at a time
+  const range = /bytes=(\d+)-(\d*)/.exec(request.headers.get("range") || "");
+  if (range) {
+    const start = Number(range[1]);
+    const end = Math.min(range[2] ? Number(range[2]) : body.byteLength - 1, body.byteLength - 1);
+    headers["Content-Range"] = `bytes ${start}-${end}/${body.byteLength}`;
+    headers["Content-Length"] = String(end - start + 1);
+    return new Response(body.slice(start, end + 1), { status: 206, headers });
+  }
+  headers["Content-Length"] = String(body.byteLength);
+  return new Response(body, { headers });
+}
+
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== "GET" || url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) return;
+  const name = decodeURIComponent(url.pathname.slice(SCOPE.pathname.length)) || "index.html";
+  if (name.startsWith("vault/") || name === "sw.js" || name === "salt.txt") return;
+  event.respondWith(serve(event.request, name));
+});

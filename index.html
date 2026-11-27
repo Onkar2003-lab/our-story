@@ -8,38 +8,55 @@
 <title>For you</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; justify-content: center; padding: 24px;
-         background: radial-gradient(#fff3c4 1px, transparent 2px) 0 0 / 47px 53px, linear-gradient(#171335, #463b7d 70%, #c97a8f);
+  body { min-height: 100vh; min-height: 100svh; display: flex; overflow-x: hidden; align-items: center; justify-content: center; padding: 24px;
+         background: #8c6a9e url(bg.webp) center / cover fixed;
          color: #fff7ee; text-align: center; font-family: ui-rounded, "SF Pro Rounded", "Trebuchet MS", sans-serif; }
-  form { width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
-  .heart { font-size: 66px; color: #ff7d9c; text-shadow: 0 0 26px #ff7d9c; animation: beat 1.3s infinite; }
-  h1 { font-size: 30px; }
+  form { width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; position: relative; }
+  .friends { width: 100%; height: min(30svh, 250px); object-fit: contain; object-position: bottom; margin-bottom: -16px;
+             position: relative; z-index: 1; filter: drop-shadow(0 6px 6px #0005); animation: bob 3.2s ease-in-out infinite; }
+  .card { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 38px 20px 18px;
+          background: #fff7ee; color: #4b3a7c; border-radius: 28px; box-shadow: 0 0 0 4px #f28ca0, 0 16px 34px #0006; }
+  h1 { font-size: 30px; color: #d94c70; }
   p { font-size: 15px; line-height: 1.5; }
-  input { width: 100%; padding: 14px; font-size: 18px; text-align: center; border: 0; background: #fff7ee; color: #4b3a7c;
-          box-shadow: 4px 4px 0 #f28ca0; }
-  button { padding: 14px 30px; font: bold 18px inherit; font-family: inherit; color: #fff; background: #e8617f; border: 0;
-           box-shadow: 0 0 0 3px #fff7ee, 6px 6px 0 3px #4b3a7c; }
+  input { width: 100%; padding: 14px; font-size: 18px; text-align: center; border: 3px dashed #f28ca0; border-radius: 999px;
+          background: #fff; color: #4b3a7c; }
+  input:focus { outline: 0; border-style: solid; box-shadow: 0 0 0 4px #ffd6e2; }
+  button { padding: 14px 40px; font-size: 18px; font-weight: bold; font-family: inherit; color: #fff; background: #e8617f; border: 0;
+           border-radius: 999px; box-shadow: 0 5px 0 #a93a58; }
+  button:active { transform: translateY(4px); box-shadow: 0 1px 0 #a93a58; }
   button:disabled { opacity: .6; }
-  #message { min-height: 1.5em; font-weight: bold; color: #ffd6e2; }
+  #message { min-height: 1.5em; font-weight: bold; color: #b0355a; }
   .shake { animation: shake .4s; }
-  @keyframes beat { 15% { transform: scale(1.2); } 30% { transform: scale(1); } }
+  .float { position: fixed; bottom: -40px; color: #ff8fab; opacity: .55; font-size: 22px; animation: rise 11s linear infinite; }
+  @keyframes rise { to { transform: translateY(-115vh) rotate(25deg); } }
+  @keyframes bob { 50% { transform: translateY(-6px); } }
   @keyframes shake { 25% { transform: translateX(-10px); } 75% { transform: translateX(10px); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } .float { display: none; } }
 </style>
 </head>
 <body>
+<span class="float" aria-hidden="true" style="left:6%;animation-delay:-1s">&#9829;</span>
+<span class="float" aria-hidden="true" style="left:22%;animation-delay:-7s">&#9829;</span>
+<span class="float" aria-hidden="true" style="left:44%;animation-delay:-4s">&#9829;</span>
+<span class="float" aria-hidden="true" style="left:66%;animation-delay:-9s">&#9829;</span>
+<span class="float" aria-hidden="true" style="left:80%;animation-delay:-2s">&#9829;</span>
+<span class="float" aria-hidden="true" style="left:92%;animation-delay:-6s">&#9829;</span>
 <form id="gate">
-  <div class="heart" aria-hidden="true">&#9829;</div>
-  <h1>Only for you</h1>
-  <p><label for="password">The day our story began<br>(day, month, year as numbers)</label></p>
-  <input id="password" type="password" inputmode="numeric" autocomplete="off" placeholder="DDMMYYYY" required>
-  <button id="enter" type="submit">Open</button>
-  <p id="message" role="status"></p>
+  <img class="friends" id="friends" src="friends.webp" alt="">
+  <div class="card">
+    <h1>Only for you</h1>
+    <p><label for="password">The day our story began<br>(day, month, year as numbers)</label></p>
+    <input id="password" type="password" inputmode="numeric" autocomplete="off" placeholder="DDMMYYYY" required>
+    <button id="enter" type="submit">Open</button>
+    <p id="message" role="status"></p>
+  </div>
 </form>
 <script>
   const ROUNDS = 600000;
   const $ = (id) => document.getElementById(id);
   const say = (text) => { $("message").textContent = text; };
   const tidy = (text) => text.toLowerCase().replace(/[\s./-]/g, "");
+  new Image().src = "happy.webp"; // ready for the moment the date is right
   const supported = "serviceWorker" in navigator && window.indexedDB && window.crypto && crypto.subtle;
 
   if (!supported) {
@@ -119,6 +136,9 @@
       await keep(key);
       await start();
       sessionStorage.setItem("unlocked", "yes");
+      $("friends").src = "happy.webp";
+      say("Yay! It's you ♥");
+      await wait(1800);
       location.reload();
     } catch (error) {
       say(error.name === "OperationError" ? "Not quite. Think of our first day." : "Something went wrong. Please try again in Safari.");

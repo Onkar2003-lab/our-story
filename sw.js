@@ -1,5 +1,5 @@
 // Opens the encrypted files on her phone, once the right password has been typed.
-const BUILD = "71d39a313bee"; // changes on every build, so phones pick up updates
+const BUILD = "e9b4f7f3c383"; // changes on every build, so phones pick up updates
 const SCOPE = new URL(self.registration.scope);
 
 self.addEventListener("install", () => self.skipWaiting());

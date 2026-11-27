@@ -1,5 +1,5 @@
 // Opens the encrypted files on her phone, once the right password has been typed.
-const BUILD = "bb7d3e7f7a0e"; // changes on every build, so phones pick up updates
+const BUILD = "a2d15a1f32cd"; // changes on every build, so phones pick up updates
 const SCOPE = new URL(self.registration.scope);
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -12,7 +12,9 @@ function savedKey() {
     open.onerror = () => resolve(null);
     open.onsuccess = () => {
       const read = open.result.transaction("keys").objectStore("keys").get("key");
-      read.onsuccess = () => resolve(read.result || null);
+      // anything that is not saved bytes (nothing, or an old style key) counts as locked
+      read.onsuccess = () => crypto.subtle.importKey("raw", read.result, "AES-GCM", false, ["decrypt"])
+        .then(resolve, () => resolve(null));
       read.onerror = () => resolve(null);
     };
   });

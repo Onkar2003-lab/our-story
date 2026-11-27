@@ -76,13 +76,14 @@
 
   async function unlock(password) {
     const salt = Uint8Array.from(atob((await (await fetch("salt.txt", { cache: "no-store" })).text()).trim()), (c) => c.charCodeAt(0));
-    const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(tidy(password)), "PBKDF2", false, ["deriveKey"]);
-    const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: ROUNDS, hash: "SHA-256" },
-      material, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(tidy(password)), "PBKDF2", false, ["deriveBits"]);
+    // kept as plain bytes: iPhones can fail to hand a saved CryptoKey to the service worker
+    const bytes = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: ROUNDS, hash: "SHA-256" }, material, 256);
+    const key = await crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["decrypt"]);
     const data = new Uint8Array(await (await fetch("vault/index", { cache: "no-store" })).arrayBuffer());
     // this fails when the password is wrong
     await crypto.subtle.decrypt({ name: "AES-GCM", iv: data.slice(0, 12) }, key, data.slice(12));
-    return key;
+    return bytes;
   }
 
   // the right date was typed but this screen came back: say what to do
